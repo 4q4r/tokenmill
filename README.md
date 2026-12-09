@@ -160,7 +160,7 @@ fall back to the original bytes.
 | dedup | `dedup-sha256` | ✅ | Cross-call dedup: repeats become `§ref:HASH8§`; first occurrence never mutated |
 | markdown-whitespace | `markdown-whitespace` | ❌ | Collapses markdown whitespace runs |
 | opaque-dict | `opaque-dict` | ❌ | Dictionary for base64/UUID/URL opaque runs |
-| cross-call pack | `cross-call-pack` | ❌ | Session-wide shared dictionary packer |
+| block-pack | `block-pack` | ❌ | Exact repeated-block packer; carries its own dictionary and reuses cached blocks across calls |
 | csv-canonical | `csv-canonical` | ❌ | Canonical CSV quoting and separators |
 | symbol-table | `symbol-table` | ❌ | Repeated word-like tokens → abbreviation table |
 | text-norm | `text-norm` | ✅ | Strips invisible Unicode (zero-width, soft hyphens, BOM, bidi/tag/control characters), maps NBSP and exotic spaces to plain space, composes NFC — the copy-paste junk that inflates tokens and destabilizes tokenization |
@@ -196,6 +196,19 @@ fall back to the original bytes.
 | semver-norm | `semver-norm` | ✅ | Strips leading zeros from v-prefixed semver components (`v01.02.03` → `v1.2.3`) |
 | prefix-fold | `prefix-fold` | ✅ | Folds runs of log lines sharing one identical prefix (timestamp/level) into an explicit envelope line; byte-exact decode restores the original |
 | diff-log-fold | `diff-log-fold` | ❌ | Folds exact adjacent line/block repeats in logs |
+| crlf-to-lf | `crlf-to-lf` | ✅ | Normalizes CRLF and lone CR line endings to LF |
+| edge-blanks | `edge-blanks` | ✅ | Strips leading and trailing blank lines |
+| unicode-lsep | `unicode-lsep` | ✅ | Maps U+2028/U+2029 line separators to plain newlines |
+| variation-sel | `variation-sel` | ✅ | Removes invisible emoji variation selectors (U+FE0E/U+FE0F) |
+| html-comments | `html-comments` | ✅ | Removes HTML comments, which render invisible in markdown |
+| setext-to-atx | `setext-to-atx` | ✅ | Converts setext `===`/`---` headings to shorter ATX `#`/`##` |
+| list-markers | `list-markers` | ✅ | Standardizes `*` bullets to `-` at line starts |
+| horiz-rules | `horiz-rules` | ✅ | Removes standalone horizontal-rule lines (`---`, `***`, `___`) |
+| toc-strip | `toc-strip` | ✅ | Removes a table-of-contents heading and its anchor-link lines |
+| badge-strip | `badge-strip` | ✅ | Strips shields.io badge images and their links from markdown |
+| frontmatter-strip | `frontmatter-strip` | ✅ | Removes a leading YAML frontmatter block |
+| empty-headings | `empty-headings` | ✅ | Drops a heading immediately followed by another heading (zero content between) |
+| doubled-words | `doubled-words` | ✅ | Collapses immediately repeated words per line (`the the` → `the`) |
 
 The tournament applies a codec only when verified savings clear both gates
 (`minSavingsTokens` and `minSavingsPercent`); otherwise the original text is
