@@ -4,12 +4,12 @@
 
 **Lossless token compression for LLM chat transcripts**
 
-Import OpenCode, Claude Code, and Codex session stores into a tamper-evident, redacted corpus, then shrink replay payloads with a tournament of 17 lossless codecs — byte-exact or data-exact, always verified, never silently lossy.
+Import OpenCode, Claude Code, and Codex session stores into a tamper-evident, redacted corpus, then shrink replay payloads with a tournament of 63 lossless codecs — byte-exact or data-exact, always verified, never silently lossy.
 
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev/)
 [![SQLite](https://img.shields.io/badge/SQLite-pure--Go-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://gitlab.com/cznic/sqlite)
 [![tiktoken](https://img.shields.io/badge/tiktoken-o200k__base-000000?style=for-the-badge&logo=openai&logoColor=white)](https://github.com/openai/tiktoken)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Bun](https://img.shields.io/badge/Bun-1.3-FBF0DF?style=for-the-badge&logo=bun&logoColor=black)](https://bun.sh/)
 
 [![CI](https://img.shields.io/github/actions/workflow/status/4q4r/tokenmill/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white)](https://github.com/4q4r/tokenmill/actions/workflows/ci.yml)
@@ -129,7 +129,7 @@ tokenmill/
 | Module | Purpose |
 | :-- | :-- |
 | `corpus` | Read-only import of OpenCode/Claude/Codex stores — streamed per session so peak memory tracks the largest session, not the store — with redaction, quarantine, and all-or-nothing atomic publication |
-| `codec` + `tournament` | 17 lossless codecs and the per-payload selection tournament with verification gates |
+| `codec` + `tournament` | 63 lossless codecs and the per-payload selection tournament with verification gates |
 | `tokenizer` | Accurate `o200k_base` token counting, savings math, memoized counter |
 | `cache` | Provider-neutral prompt-cache metadata: model-family detection, breakpoint planning (Anthropic-style explicit markers; implicit for OpenAI/Google), stable prefixes |
 | `plugin/tokenmill.ts` | OpenCode plugin: keeps the conversation's stable prefix untouched so provider prompt caches stay warm |
