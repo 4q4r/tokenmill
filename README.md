@@ -300,8 +300,9 @@ path keeps no corpus; its only state is the savings history in `tracking.db`.
 - **Tolerant, never silent** — skipped entries are journaled with stable
   codes (`E_INPUT_JSON`, `E_SECRET_IN_CORPUS`) and are observable through
   `Writer.Quarantined()`.
-- **No new dependencies** — pure-Go SQLite (`modernc.org/sqlite`), no CGO, no
-  shelling out to binaries.
+- **No new dependencies** — pure-Go SQLite (`modernc.org/sqlite`), no CGO.
+  When no explicit database path is supplied, the OpenCode source resolves it
+  by running `opencode db path` (a single subprocess, no shell).
 
 ---
 
