@@ -2,17 +2,17 @@
 
 <h1>🌀 Tokenmill</h1>
 
-**Lossless token compression for LLM chat transcripts**
+**Lossless compression of the input payload you are about to send**
 
-Import OpenCode, Claude Code, and Codex session stores into a tamper-evident, redacted corpus, then shrink replay payloads with a tournament of 63 lossless codecs — byte-exact or data-exact, always verified, never silently lossy.
+Rewrites tool output, shell output, file contents, logs, JSON and tables through a tournament of 63 lossless codecs — byte-exact or data-exact, verified before it is applied, never silently lossy. An OpenCode plugin keeps system-prompt prefixes cache-stable, and a read-only session-store importer builds redacted corpora for the codec benchmark.
 
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?style=for-the-badge&logo=go&logoColor=white)](https://go.dev/)
 [![SQLite](https://img.shields.io/badge/SQLite-pure--Go-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://gitlab.com/cznic/sqlite)
 [![tiktoken](https://img.shields.io/badge/tiktoken-o200k__base-000000?style=for-the-badge&logo=openai&logoColor=white)](https://github.com/openai/tiktoken)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Bun](https://img.shields.io/badge/Bun-1.3-FBF0DF?style=for-the-badge&logo=bun&logoColor=black)](https://bun.sh/)
+[![CI](https://img.shields.io/github/actions/workflow/status/4q4r/tokenmill/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/4q4r/tokenmill/actions/workflows/ci.yml)
 
-[![CI](https://img.shields.io/github/actions/workflow/status/4q4r/tokenmill/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white)](https://github.com/4q4r/tokenmill/actions/workflows/ci.yml)
 [![Last commit](https://img.shields.io/github/last-commit/4q4r/tokenmill?style=flat-square&logo=github&logoColor=white)](https://github.com/4q4r/tokenmill/commits/main)
 [![Repo size](https://img.shields.io/github/repo-size/4q4r/tokenmill?style=flat-square&logo=github&logoColor=white)](https://github.com/4q4r/tokenmill)
 [![Platform](https://img.shields.io/badge/Platform-linux%20any%20arch-4C1?style=flat-square&logo=linux&logoColor=white)](https://github.com/4q4r/tokenmill)
@@ -43,48 +43,74 @@ Import OpenCode, Claude Code, and Codex session stores into a tamper-evident, re
 
 ```mermaid
 flowchart TB
-    subgraph Sources["Session stores (read-only)"]
-        OC[(OpenCode\nSQLite + WAL/SHM)]
-        CL[(Claude Code\nJSONL transcripts)]
-        CX[(Codex\nrollout JSONL)]
+    subgraph Source["Input payload — the side that is compressed"]
+        Tool["Tool result\nshell output, file, log"]
+        Struct["JSON, tables, stack traces"]
     end
 
-    subgraph Import["corpus import (Go)"]
-        Disc["Discovery\nallowlists + snapshots"] --> Read["Source readers\nbudgets + change checks"] --> Writer["All-or-nothing writer\nO_TMPFILE + no-clobber link"]
-        Redact["Recursive redaction\nfield-aware + pattern"] --> Writer
-        Quar["Quarantine journal\nbounded entries/bytes"] --> Writer
+    subgraph Compress["rewrite path (Go CLI)"]
+        T["Tournament\ndetect → estimate → encode → verify"] --> Gate{"verified savings\nclear both gates?"}
+        Gate -- yes --> Out["Rewritten payload\nbyte-exact or data-exact"]
+        Gate -- no --> Pass["Original bytes\nunchanged"]
     end
 
-    subgraph Compress["lossless pipeline"]
-        T["Tournament\ndetect → estimate → encode → verify"] --> Out["Rewritten payload"]
+    subgraph Cache["prefix-cache path (OpenCode plugin)"]
+        Sys["System content"] --> Stabilize["Move leading standalone\nmetadata after stable blocks"]
     end
 
-    OC --> Disc
-    CL --> Disc
-    CX --> Disc
-    Writer --> Corpus["corpus.jsonl\n0600, redacted"] --> T
-    Out --> Model["LLM request"]
+    subgraph Bench["benchmark data (offline, not a pipeline stage)"]
+        OC[(OpenCode SQLite)] --> Imp["corpus importer\nread-only + redaction"]
+        CL[(Claude JSONL)] --> Imp
+        CX[(Codex JSONL)] --> Imp
+        Imp --> Corpus["corpus.jsonl\n0600, redacted"]
+        Corpus -.->|dataset| Rating["cmd/rating\nbenchmark harness"]
+    end
+
+    Tool --> T
+    Struct --> T
+    Out --> Model["Next model request"]
+    Pass --> Model
+    Stabilize --> Model
     Out --> Stats["tracking.db\ntokens saved"] --> Gain["tokenmill gain"]
-    Plugin["OpenCode plugin\nstable prefix"] --> Model
 ```
 
-Request flow:
+Request flow.
 
-1. Discovery resolves each source store through strict, per-source path
-   allowlists and snapshots it (content hash, inode, companions).
-2. The source reader imports records inside a read-only transaction on a
-   private snapshot; any source change mid-read fails the import closed.
-3. Every record passes recursive credential redaction before it can reach the
-   writer; values that survive redaction are skipped into a bounded journal
-   instead of being published.
-4. The all-or-nothing writer publishes the corpus with a single no-clobber
-   link from an anonymous `0600` temporary — a failed run never leaves a
-   partial file.
-5. The lossless tournament picks, per payload, the codec with the best
-   verified token savings above the configured thresholds; payloads below the
-   gates pass through untouched.
-6. The OpenCode plugin keeps the stable conversation prefix intact so
-   provider prompt caching continues to hit.
+The rewrite path, for a payload you are about to send:
+
+1. The tournament estimates every candidate codec on the payload and keeps the
+   most promising ones.
+2. Each candidate encodes and verifies its own output — byte-exact for plain
+   text, data-exact for canonical JSON.
+3. A codec is applied only when the verified savings clear both gates
+   (`minSavingsTokens` and `minSavingsPercent`); otherwise the original text
+   is sent unchanged.
+4. Applied rewrites are recorded in `tracking.db`, which `tokenmill gain`
+   reports.
+
+The prefix-cache path, in the OpenCode plugin:
+
+1. `experimental.chat.system.transform` inspects the system blocks of the
+   outgoing request.
+2. Leading blocks and leading lines that consist only of narrowly recognized
+   metadata (ISO dates, timestamps, UUIDs, request/trace IDs) move behind the
+   stable content, so the prefix the provider cached does not shift.
+3. Fenced blocks, indented lines and prose are left byte-for-byte unchanged.
+   The hook fails open, and the plugin disables itself when the `tokenmill`
+   binary is not on `PATH`.
+
+The corpus path, which runs offline and separately:
+
+1. Discovery resolves a session store through a per-source path allowlist and
+   snapshots it (content hash, inode, companions).
+2. Records are read inside a read-only transaction on that snapshot; a source
+   that changes mid-read fails the import closed.
+3. Credential-shaped fields are redacted recursively before they can reach the
+   writer; values that survive redaction are journaled instead of published.
+4. The writer publishes all-or-nothing with a single no-clobber link from an
+   anonymous `0600` temporary.
+5. The output is benchmark data. No `tokenmill` command reads it, and the
+   rewrite path does not import `internal/corpus`.
 
 ---
 
@@ -94,9 +120,9 @@ Request flow:
 tokenmill/
 ├── cmd/
 │   ├── tokenmill/                CLI: init, config, rewrite, gain, stats
-│   └── rating/                   corpus rating helper
+│   └── rating/                   benchmark harness over synthetic + real-domain data
 ├── internal/
-│   ├── corpus/                   import adapters, all-or-nothing writer, redaction
+│   ├── corpus/                   session-store importer for benchmark data (read-only, redacted, atomic)
 │   ├── codec/                    lossless codec implementations + registry
 │   ├── tournament/               per-payload codec selection (detect/estimate/verify)
 │   ├── technique/                canonical technique IDs and aliases
@@ -118,7 +144,8 @@ tokenmill/
 │   ├── tokenmill.test.ts         plugin test suite (Bun)
 │   └── tui/tokenmill-stats.tsx   OpenCode TUI savings widget (SolidJS)
 ├── testdata/                     source-format fixtures (chat archives)
-├── scripts/                      development helpers
+├── scripts/
+│   └── rating/                   datasets and scoring used by the benchmark harness
 └── .opencode/tokenmill.jsonc     example project configuration
 ```
 
@@ -128,11 +155,11 @@ tokenmill/
 
 | Module | Purpose |
 | :-- | :-- |
-| `corpus` | Read-only import of OpenCode/Claude/Codex stores — streamed per session so peak memory tracks the largest session, not the store — with redaction, quarantine, and all-or-nothing atomic publication |
-| `codec` + `tournament` | 63 lossless codecs and the per-payload selection tournament with verification gates |
+| `corpus` | Read-only importer for OpenCode/Claude/Codex session stores — streamed per session so peak memory tracks the largest session, not the store — with redaction, quarantine and all-or-nothing atomic publication. It exists to build benchmark corpora offline; no CLI command and no rewrite path reads its output |
+| `codec` + `tournament` | 63 lossless codecs and the per-payload selection tournament with verification gates; applies to the input payload, never to the model response |
 | `tokenizer` | Accurate `o200k_base` token counting, savings math, memoized counter |
 | `cache` | Provider-neutral prompt-cache metadata: model-family detection, breakpoint planning (Anthropic-style explicit markers; implicit for OpenAI/Google), stable prefixes |
-| `plugin/tokenmill.ts` | OpenCode plugin: keeps the conversation's stable prefix untouched so provider prompt caches stay warm |
+| `plugin/tokenmill.ts` | OpenCode plugin: moves leading standalone metadata behind the stable system content so provider prompt caches stay warm. It runs no codec |
 | `stats` | SQLite tracking of every rewrite: tokens in/out, saved, percentage |
 | `config` | One configuration source (`tokenmill.jsonc`) mirrored across CLI and plugin |
 
@@ -140,9 +167,11 @@ tokenmill/
 
 ## 🗜️ Lossless Techniques
 
-Every technique verifies its own output: byte-exact for plain text,
-data-exact for canonical JSON forms. Codecs that cannot prove losslessness
-fall back to the original bytes.
+Every technique verifies its own output before it is applied: byte-exact for
+plain text, data-exact for canonical JSON forms. A codec that cannot prove
+losslessness, or cannot clear the tournament gates, leaves the payload
+unchanged. The pool targets the machine-shaped parts of an input payload —
+terminal output, tables, JSON, stack traces, paths, URLs.
 
 | Technique | Codec ID | Default | What it does |
 | :-- | :-- | :--: | :-- |
@@ -210,10 +239,6 @@ fall back to the original bytes.
 | empty-headings | `empty-headings` | ✅ | Drops a heading immediately followed by another heading (zero content between) |
 | doubled-words | `doubled-words` | ✅ | Collapses immediately repeated words per line (`the the` → `the`) |
 
-The tournament applies a codec only when verified savings clear both gates
-(`minSavingsTokens` and `minSavingsPercent`); otherwise the original text is
-sent unchanged.
-
 ---
 
 ## 📊 Measured Performance
@@ -227,25 +252,32 @@ imported; 4,079-message random sample, 19.5 M tokens, `o200k_base`):
 | tournament, all codecs | <0.1 % | — | 1.4 % (text-only sample) |
 | tournament, default gates | 0 % | 0 | 0 % |
 
-- Chat transcripts are ~97 % assistant prose; these codecs target
-  machine-shaped content (terminal output, tables, JSON, stack traces), so
-  plain-chat savings are inherently small. The codecs pay off on tool-output
-  payloads, which is what the OpenCode plugin compresses in daily use.
-- **Prefix-cache proxy: 100.00 %** both with and without the pipeline over a
-  120-step growing conversation — per-message stateless codecs keep the
-  provider prompt cache fully warm.
-- **Plugin end-to-end over live tool outputs** (3,528 real bash/patch/file
-  results, 12.6 MB): the stable-prefix transform fires only on its narrowly
-  recognized metadata pattern (0 of 3,528 outputs — conservative by design),
-  reordering is byte-exact where it fires, throughput is 219 MB/s, and cache
-  scopes are deterministic across 50 repeats while staying distinct per tool.
+- **Provenance.** The store was imported into a corpus **for this benchmark,
+  to enrich the dataset**. That import is offline data preparation: it is not
+  a stage of the rewrite path, and no `tokenmill` command reads
+  `corpus.jsonl`.
+- **What the sample measures.** The sampled transcript content is prose-heavy
+  (~97 % assistant prose): it is the assistant/output side. The shipped path
+  rewrites machine-shaped **input** payloads — tool results, shell output,
+  file contents, logs, JSON, tables — so the near-zero default-gate savings
+  on this sample do not measure the target.
+- **Prefix-cache proxy: 100.00 %** both with and without the rewrite over a
+  120-step growing conversation — rewriting is per-message and stateless, so
+  the provider prompt cache keeps hitting.
+- **The OpenCode plugin does not compress anything.** Its only transform moves
+  narrowly recognized leading standalone metadata lines and blocks behind the
+  stable system content; fenced blocks, indented lines and prose stay
+  byte-for-byte identical, and the hook fails open.
 - Losslessness held everywhere: the only verify failures were 1.2 % of tables
   under `table-tsv`, which passed through uncompressed.
-- Every number is reproducible: the gates below run the same code paths.
+- The same code paths are exercised by the test suite below.
 
 ---
 
 ## 🔒 Security
+
+These guarantees belong to the corpus importer, which runs offline. The rewrite
+path keeps no corpus; its only state is the savings history in `tracking.db`.
 
 - **All-or-nothing publication** — output is written to an anonymous
   `O_TMPFILE` at mode `0600` and appears atomically via a no-clobber,
@@ -268,8 +300,9 @@ imported; 4,079-message random sample, 19.5 M tokens, `o200k_base`):
 - **Tolerant, never silent** — skipped entries are journaled with stable
   codes (`E_INPUT_JSON`, `E_SECRET_IN_CORPUS`) and are observable through
   `Writer.Quarantined()`.
-- **No new dependencies** — pure-Go SQLite (`modernc.org/sqlite`), no CGO, no
-  shelling out to binaries.
+- **No new dependencies** — pure-Go SQLite (`modernc.org/sqlite`), no CGO.
+  When no explicit database path is supplied, the OpenCode source resolves it
+  by running `opencode db path` (a single subprocess, no shell).
 
 ---
 
@@ -293,8 +326,9 @@ Tokenmill reads one configuration file, `tokenmill.jsonc` (mirrored in
 }
 ```
 
-Defaults live in `internal/config/config.go` — one source of truth, no
-fallback chains.
+The two `minSavings*` gates apply to the rewrite path. The plugin has no
+thresholds of its own; `TOKENMILL_ENABLED` turns it off. Defaults live in
+`internal/config/config.go` — one source of truth, no fallback chains.
 
 ---
 
@@ -306,7 +340,36 @@ fallback chains.
 go build ./cmd/tokenmill
 ```
 
-### 2. Import a session store into a redacted corpus
+### 2. Rewrite an input payload
+
+The tournament takes the payload you are about to send and prints the rewritten
+form when the verified savings clear the gates, or the original text otherwise:
+
+```bash
+tokenmill rewrite --raw "$(some-tool-output)"
+```
+
+### 3. See cumulative savings
+
+```bash
+tokenmill gain            # summary + daily/weekly/monthly history
+tokenmill gain --history  # per-command records
+```
+
+### 4. Use with OpenCode
+
+```bash
+tokenmill init -g --opencode
+```
+
+This installs `plugin/tokenmill.ts` into your global OpenCode plugin directory
+and patches `opencode.json`; the TUI widget from
+`plugin/tui/tokenmill-stats.tsx` is installed alongside it.
+
+### 5. Optional — build a benchmark corpus
+
+The importer is offline data preparation for the benchmark. It is not required
+for rewriting, and no `tokenmill` command reads the file it writes.
 
 ```go
 source := corpus.NewOpenCodeSource() // resolves via `opencode db path`
@@ -318,30 +381,11 @@ for _, a := range artifacts {
 _ = writer.Close() // atomic publish or nothing
 ```
 
-### 3. Compress a payload through the tournament
-
-```bash
-tokenmill rewrite --raw "$(some-tool-output)"
-```
-
-### 4. See cumulative savings
-
-```bash
-tokenmill gain            # summary + daily/weekly/monthly history
-tokenmill gain --history  # per-command records
-```
-
-### 5. Use with OpenCode
-
-Copy `plugin/tokenmill.ts` into your OpenCode plugin directory and
-`plugin/tui/tokenmill-stats.tsx` into the TUI plugin directory (see
-`tokenmill init -g --opencode`).
-
 ---
 
 ## ✅ Testing
 
-Go (race suite; the corpus package is Linux amd64/arm64 by build constraint):
+Go (race suite; the corpus package is Linux-only by build constraint):
 
 ```bash
 test -z "$(gofmt -l internal cmd scripts)"
