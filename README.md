@@ -50,8 +50,8 @@ flowchart TB
 
     subgraph Compress["rewrite path (Go CLI)"]
         T["Tournament\ndetect → estimate → encode → verify"] --> Gate{"verified savings\nclear both gates?"}
-        Gate -- "yes" --> Out["Rewritten payload\nbyte-exact or data-exact"]
-        Gate -- "no" --> Pass["Original bytes\nunchanged"]
+        Gate -- yes --> Out["Rewritten payload\nbyte-exact or data-exact"]
+        Gate -- no --> Pass["Original bytes\nunchanged"]
     end
 
     subgraph Cache["prefix-cache path (OpenCode plugin)"]
