@@ -1,6 +1,6 @@
-# 🌀 Tokenmill
-
 <div align="center">
+
+<h1>🌀 Tokenmill</h1>
 
 **Lossless token compression for LLM chat transcripts**
 
